@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>灵感备忘录</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, 'Microsoft YaHei', sans-serif;
+            background: #F5F6FA; max-width: 500px; margin: 0 auto;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #4A90D9, #6BB5F5);
+            color: white; padding: 20px; text-align: center;
+            font-size: 20px; font-weight: bold;
+            position: sticky; top: 0; z-index: 10;
+        }
+        .login-box, .main-box { padding: 16px; }
+        .input-group { margin-bottom: 12px; }
+        .input-group label { display: block; margin-bottom: 4px; color: #666; font-size: 14px; }
+        .input-group input, .input-group textarea, .input-group select {
+            width: 100%; padding: 10px 12px; border: 1px solid #DDD;
+            border-radius: 8px; font-size: 14px; outline: none;
+        }
+        .input-group input:focus, .input-group textarea:focus {
+            border-color: #4A90D9;
+        }
+        .btn {
+            width: 100%; padding: 12px; border: none; border-radius: 10px;
+            font-size: 15px; font-weight: bold; cursor: pointer;
+            color: white; margin-bottom: 8px;
+        }
+        .btn-primary { background: #4A90D9; }
+        .btn-success { background: #51CF66; }
+        .btn-sync { background: #6C5CE7; }
+        .btn:active { opacity: 0.8; }
+        .memo-item {
+            background: white; border-radius: 12px; padding: 14px;
+            margin-bottom: 8px; border: 1px solid #EEE;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .memo-item.done { opacity: 0.6; }
+        .memo-item.done .memo-content { text-decoration: line-through; }
+        .memo-check { font-size: 20px; cursor: pointer; flex-shrink: 0; }
+        .memo-content { flex: 1; font-size: 14px; color: #333; }
+        .memo-meta { font-size: 11px; color: #AAA; margin-top: 4px; }
+        .memo-delete { font-size: 16px; cursor: pointer; color: #CCC; }
+        .memo-delete:hover { color: #FF6B6B; }
+        .tabs {
+            display: flex; background: white; border-bottom: 1px solid #EEE;
+            position: sticky; top: 56px; z-index: 10;
+        }
+        .tab {
+            flex: 1; padding: 12px; text-align: center; cursor: pointer;
+            font-size: 14px; color: #999; border-bottom: 2px solid transparent;
+        }
+        .tab.active { color: #4A90D9; border-bottom-color: #4A90D9; font-weight: bold; }
+        .hidden { display: none !important; }
+        .date-group { color: #4A90D9; font-size: 13px; font-weight: bold; padding: 12px 4px 4px; }
+        .empty { text-align: center; color: #CCC; padding: 40px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div class="header">📝 灵感备忘录</div>
+
+<!-- 登录页 -->
+<div id="loginPage" class="login-box">
+    <h3 style="text-align:center; margin: 20px 0; color: #333;">🔐 登录</h3>
+    <div class="input-group">
+        <label>用户名</label>
+        <input type="text" id="username" placeholder="请输入用户名">
+    </div>
+    <div class="input-group">
+        <label>密码</label>
+        <input type="password" id="password" placeholder="请输入密码">
+    </div>
+    <button class="btn btn-primary" onclick="doLogin()">🔑 登录</button>
+    <button class="btn btn-success" onclick="doRegister()">📝 注册新账号</button>
+    <p id="loginMsg" style="text-align:center; color:#FF6B6B; margin-top:8px; font-size:13px;"></p>
+</div>
+
+<!-- 主页 -->
+<div id="mainPage" class="hidden">
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab(0)">📝 记录</div>
+        <div class="tab" onclick="switchTab(1)">📋 全部</div>
+        <div class="tab" onclick="switchTab(2)">👤 我的</div>
+    </div>
+
+    <!-- Tab 0: 快速记录 -->
+    <div id="tab0" class="main-box">
+        <div class="input-group">
+            <textarea id="memoContent" rows="3" placeholder="💡 记录灵感或待办..."></textarea>
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom:12px;">
+            <select id="memoTag" style="flex:1; padding:8px; border:1px solid #DDD; border-radius:8px;">
+                <option>待办</option><option>灵感</option>
+                <option>重要</option><option>生活</option>
+            </select>
+            <input type="date" id="memoDate" style="flex:1; padding:8px; border:1px solid #DDD; border-radius:8px;">
+        </div>
+        <button class="btn btn-primary" onclick="addMemo()">✨ 保存</button>
+        <div id="todayList"></div>
+    </div>
+
+    <!-- Tab 1: 全部任务 -->
+    <div id="tab1" class="main-box hidden">
+        <div class="input-group">
+            <input type="text" id="searchBox" placeholder="🔍 搜索..." oninput="loadAllMemos()">
+        </div>
+        <div id="allList"></div>
+    </div>
+
+    <!-- Tab 2: 我的 -->
+    <div id="tab2" class="main-box hidden">
+        <div style="text-align:center; padding:30px 0;">
+            <div style="font-size:48px;">👤</div>
+            <h3 id="myUsername" style="color:#333; margin:10px 0;"></h3>
+            <button class="btn btn-sync" onclick="syncData()" id="btnWebSync">🔄 刷新数据</button>
+            <button class="btn" style="background:#FF6B6B;" onclick="doLogout()">🚪 退出登录</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ===== 替换为你的 Supabase 信息 =====
+    const SUPABASE_URL = 'https://你的项目ID.supabase.co';
+    const SUPABASE_KEY = '你的anon-key';
+
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentUser = null;
+
+    // 初始化日期
+    document.getElementById('memoDate').value = new Date().toISOString().split('T')[0];
+
+    // 检查本地登录状态
+    const saved = localStorage.getItem('memo_user');
+    if (saved) {
+        currentUser = JSON.parse(saved);
+        showMain();
+    }
+
+    // ===== 认证 =====
+    function sha256(str) {
+        const encoder = new TextEncoder();
+        return crypto.subtle.digest('SHA-256', encoder.encode(str))
+            .then(buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join(''));
+    }
+
+    async function doLogin() {
+        const u = document.getElementById('username').value.trim();
+        const p = document.getElementById('password').value.trim();
+        if (!u || !p) { showMsg('请输入用户名和密码'); return; }
+
+        const hash = await sha256(p);
+        const { data, error } = await supabase
+            .from('users').select('id,username')
+            .eq('username', u).eq('password_hash', hash);
+
+        if (data && data.length > 0) {
+            currentUser = data[0];
+            localStorage.setItem('memo_user', JSON.stringify(currentUser));
+            showMain();
+        } else {
+            showMsg('用户名或密码错误');
+        }
+    }
+
+    async function doRegister() {
+        const u = document.getElementById('username').value.trim();
+        const p = document.getElementById('password').value.trim();
+        if (!u || !p) { showMsg('请输入用户名和密码'); return; }
+        if (p.length < 6) { showMsg('密码至少6位'); return; }
+
+        const hash = await sha256(p);
+
+        const { data: exists } = await supabase
+            .from('users').select('id').eq('username', u);
+        if (exists && exists.length > 0) { showMsg('用户名已存在'); return; }
+
+        const { data, error } = await supabase
+            .from('users').insert({ username: u, password_hash: hash }).select();
+
+        if (data && data.length > 0) {
+            currentUser = data[0];
+            localStorage.setItem('memo_user', JSON.stringify(currentUser));
+            showMain();
+        } else {
+            showMsg('注册失败: ' + (error?.message || ''));
+        }
+    }
+
+    function doLogout() {
+        currentUser = null;
+        localStorage.removeItem('memo_user');
+        document.getElementById('loginPage').classList.remove('hidden');
+        document.getElementById('mainPage').classList.add('hidden');
+    }
+
+    function showMsg(msg) {
+        document.getElementById('loginMsg').textContent = msg;
+    }
+
+    function showMain() {
+        document.getElementById('loginPage').classList.add('hidden');
+        document.getElementById('mainPage').classList.remove('hidden');
+        document.getElementById('myUsername').textContent = currentUser.username;
+        loadTodayMemos();
+    }
+
+    // ===== Tab切换 =====
+    function switchTab(idx) {
+        document.querySelectorAll('.tab').forEach((t, i) => {
+            t.classList.toggle('active', i === idx);
+        });
+        for (let i = 0; i < 3; i++) {
+            document.getElementById('tab' + i).classList.toggle('hidden', i !== idx);
+        }
+        if (idx === 1) loadAllMemos();
+    }
+
+    // ===== 备忘录操作 =====
+    async function addMemo() {
+        const content = document.getElementById('memoContent').value.trim();
+        if (!content) return;
+
+        const tag = document.getElementById('memoTag').value;
+        const targetDate = document.getElementById('memoDate').value;
+
+        await supabase.from('memos').insert({
+            user_id: currentUser.id,
+            content, tag, target_date: targetDate
+        });
+
+        document.getElementById('memoContent').value = '';
+        loadTodayMemos();
+    }
+
+    async function toggleMemo(id, currentDone) {
+        await supabase.from('memos')
+            .update({ is_done: !currentDone, updated_at: new Date().toISOString() })
+            .eq('id', id);
+        loadTodayMemos();
+        loadAllMemos();
+    }
+
+    async function deleteMemo(id) {
+        if (!confirm('确定删除？')) return;
+        await supabase.from('memos')
+            .update({ is_deleted: true }).eq('id', id);
+        loadTodayMemos();
+        loadAllMemos();
+    }
+
+    async function loadTodayMemos() {
+        const today = new Date().toISOString().split('T')[0];
+        const { data } = await supabase.from('memos')
+            .select('*')
+            .eq('user_id', currentUser.id)
+            .eq('target_date', today)
+            .eq('is_deleted', false)
+            .order('is_done').order('created_at', { ascending: false });
+
+        renderList(data || [], 'todayList', `📋 今日 (${today})`);
+    }
+
+    async function loadAllMemos() {
+        const keyword = (document.getElementById('searchBox')?.value || '').trim();
+
+        let query = supabase.from('memos').select('*')
+            .eq('user_id', currentUser.id)
+            .eq('is_deleted', false)
+            .order('target_date', { ascending: false })
+            .order('created_at', { ascending: false });
+
+        if (keyword) query = query.ilike('content', `%${keyword}%`);
+
+        const { data } = await query;
+        renderList(data || [], 'allList', '📋 全部任务');
+    }
+
+    function renderList(memos, containerId, title) {
+        const container = document.getElementById(containerId);
+        if (!memos.length) {
+            container.innerHTML = '<div class="empty">📭 暂无备忘录</div>';
+            return;
+        }
+
+        let html = '';
+        let lastDate = '';
+        memos.forEach(m => {
+            if (m.target_date !== lastDate) {
+                lastDate = m.target_date;
+                html += `<div class="date-group">📅 ${lastDate}</div>`;
+            }
+            const doneClass = m.is_done ? 'done' : '';
+            const check = m.is_done ? '✅' : '⬜';
+            html += `
+                <div class="memo-item ${doneClass}">
+                    <span class="memo-check" onclick="toggleMemo(${m.id}, ${m.is_done})">${check}</span>
+                    <div style="flex:1">
+                        <div class="memo-content">${escHtml(m.content)}</div>
+                        <div class="memo-meta">🏷️ ${m.tag || ''}</div>
+                    </div>
+                    <span class="memo-delete" onclick="deleteMemo(${m.id})">🗑️</span>
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+    }
+
+    function escHtml(str) {
+        return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function syncData() {
+        loadTodayMemos();
+        loadAllMemos();
+        document.getElementById('btnWebSync').textContent = '✅ 已刷新';
+        setTimeout(() => {
+            document.getElementById('btnWebSync').textContent = '🔄 刷新数据';
+        }, 2000);
+    }
+</script>
+
+</body>
+</html>
